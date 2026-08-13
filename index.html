@@ -9,8 +9,9 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
     
-    <!-- Best PDF Generation Library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- PDF generation for browser + Android WebView -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
     <style>
         :root {
@@ -362,7 +363,7 @@
         <div class="no-print action-btns">
             <button id="btnDownload" onclick="downloadPDF()" class="btn-primary">📥 Download PDF</button>
             <button id="btnShare" onclick="sharePDF()" class="btn-success">📲 Share PDF</button>
-            <button onclick="window.print()" class="btn-blue">🖨️ Print</button>
+            <button onclick="printInvoice()" class="btn-blue">🖨️ Print</button>
             <button onclick="closePrint()" class="btn-danger">❌ Back</button>
         </div>
         
@@ -733,83 +734,377 @@
         function closePrint() { document.getElementById('printView').style.display = 'none'; document.getElementById('mainApp').style.display = 'block'; renderHistory(); }
 
 
-        // ================= NO-HANG PDF & SHARE FUNCTIONS =================
+        // ================= ROBUST PDF / SHARE / PRINT FUNCTIONS =================
+        // These functions intentionally avoid html2canvas/html2pdf because those libraries can
+        // consume very high memory and freeze Android WebViews on large/complex HTML.
 
-        // 1. DOWNLOAD AS PDF DOCUMENT
-        function downloadPDF() {
-            const element = document.getElementById('invoiceContent');
-            const invNo = document.getElementById('pInvNo').innerText || 'Invoice';
-            const btn = document.getElementById('btnDownload');
-            const originalText = btn.innerHTML;
-            
-            btn.innerHTML = "⏳ DOWNLOADING...";
-            btn.disabled = true;
-
-            // Scroll to top to avoid rendering bugs in WebView
-            window.scrollTo(0,0);
-
-            const opt = {
-                margin:       0.2,
-                filename:     invNo + '.pdf',
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true, logging: false },
-                jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
-            };
-
-            // Using html2pdf without hanging
-            html2pdf().set(opt).from(element).save().then(() => {
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-                alert("✅ Document Downloaded! Please check your phone's 'Downloads' folder.");
-            }).catch(err => {
-                console.error(err);
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-                alert("Download Failed: " + err.message);
-            });
+        function getCurrentInvoiceNumber() {
+            return (document.getElementById('pInvNo')?.innerText || 'Invoice').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
         }
 
-        // 2. SHARE AS PDF DOCUMENT (WhatsApp, etc.)
-        async function sharePDF() {
-            const element = document.getElementById('invoiceContent');
-            const invNo = document.getElementById('pInvNo').innerText || 'Invoice';
-            const btn = document.getElementById('btnShare');
-            const originalText = btn.innerHTML;
-            
-            btn.innerHTML = "⏳ PREPARING...";
-            btn.disabled = true;
-            window.scrollTo(0,0);
+        function getPdfTheme() {
+            const type = document.getElementById('pInvType')?.innerText || 'TAX INVOICE';
+            if (type === 'RETAIL BILL') return { r: 5, g: 150, b: 105 };
+            if (type === 'QUOTATION') return { r: 217, g: 119, b: 6 };
+            return { r: 79, g: 70, b: 229 };
+        }
+
+        function safeDataUrlToImage(doc, dataUrl, x, y, w, h) {
+            if (!dataUrl) return false;
+            try {
+                let fmt = 'JPEG';
+                if (/^data:image\/png/i.test(dataUrl)) fmt = 'PNG';
+                doc.addImage(dataUrl, fmt, x, y, w, h, undefined, 'FAST');
+                return true;
+            } catch (e) {
+                console.warn('PDF image skipped:', e);
+                return false;
+            }
+        }
+
+        function buildInvoicePdf() {
+            if (!window.jspdf || !window.jspdf.jsPDF) {
+                throw new Error('PDF library is not loaded. Please check your internet connection and reopen the app.');
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+            const theme = getPdfTheme();
+            const pageW = doc.internal.pageSize.getWidth();
+            const margin = 14;
+            const contentW = pageW - (margin * 2);
+            const invNo = getCurrentInvoiceNumber();
+
+            // Header
+            doc.setTextColor(theme.r, theme.g, theme.b);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(20);
+            doc.text(document.getElementById('pCompName')?.innerText || 'Shop Name', margin, 18);
+
+            let logoAdded = false;
+            const logo = document.getElementById('pLogo');
+            if (logo && logo.src && logo.style.display !== 'none') {
+                logoAdded = safeDataUrlToImage(doc, logo.src, pageW - margin - 30, 8, 30, 24);
+            }
+
+            doc.setDrawColor(theme.r, theme.g, theme.b);
+            doc.setLineWidth(0.8);
+            doc.line(margin, 25, pageW - margin, 25);
+
+            doc.setTextColor(40, 40, 40);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            const companyDetails = document.getElementById('pCompDetails')?.innerText || '';
+            if (companyDetails) {
+                const detailLines = doc.splitTextToSize(companyDetails, logoAdded ? contentW - 38 : contentW);
+                doc.text(detailLines, margin, 31);
+            }
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(15);
+            doc.setTextColor(theme.r, theme.g, theme.b);
+            doc.text(document.getElementById('pInvType')?.innerText || 'TAX INVOICE', pageW / 2, 48, { align: 'center' });
+
+            // Customer / invoice meta boxes
+            const boxY = 55;
+            const boxH = 27;
+            const leftW = contentW * 0.58;
+            const rightW = contentW - leftW - 5;
+
+            doc.setFillColor(249, 250, 251);
+            doc.setDrawColor(210, 214, 220);
+            doc.roundedRect(margin, boxY, leftW, boxH, 2, 2, 'FD');
+            doc.roundedRect(margin + leftW + 5, boxY, rightW, boxH, 2, 2, 'FD');
+
+            doc.setTextColor(40, 40, 40);
+            doc.setFontSize(9);
+            doc.setFont('helvetica', 'bold');
+            doc.text('Billed To:', margin + 4, boxY + 6);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            const custName = document.getElementById('pCustName')?.innerText || 'Cash Customer';
+            doc.text(doc.splitTextToSize(custName, leftW - 8), margin + 4, boxY + 12);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            const custDetails = document.getElementById('pCustDetails')?.innerText || '';
+            if (custDetails) doc.text(doc.splitTextToSize(custDetails, leftW - 8), margin + 4, boxY + 18);
+
+            const metaX = margin + leftW + 9;
+            doc.setFont('helvetica', 'bold');
+            doc.text('Invoice No:', metaX, boxY + 7);
+            doc.setFont('helvetica', 'normal');
+            doc.text(document.getElementById('pInvNo')?.innerText || invNo, metaX + 24, boxY + 7);
+            doc.setFont('helvetica', 'bold');
+            doc.text('Date:', metaX, boxY + 14);
+            doc.setFont('helvetica', 'normal');
+            doc.text(document.getElementById('pDate')?.innerText || '', metaX + 12, boxY + 14);
+
+            // Customer photo, if enabled
+            const photo = document.getElementById('pCustPhoto');
+            if (photo && photo.src && photo.style.display !== 'none') {
+                safeDataUrlToImage(doc, photo.src, margin + leftW - 22, boxY + 2, 18, 18);
+            }
+
+            // Items table
+            const rows = [];
+            const sourceRows = document.querySelectorAll('#pCartBody tr');
+            sourceRows.forEach((tr, i) => {
+                const cells = tr.querySelectorAll('td');
+                if (cells.length >= 5) {
+                    rows.push([
+                        String(i + 1),
+                        cells[1].innerText,
+                        'INR ' + cells[2].innerText.replace(/^₹\s*/, ''),
+                        cells[3].innerText,
+                        'INR ' + cells[4].innerText.replace(/^₹\s*/, '')
+                    ]);
+                }
+            });
+
+            if (typeof doc.autoTable === 'function') {
+                doc.autoTable({
+                    startY: boxY + boxH + 8,
+                    margin: { left: margin, right: margin },
+                    head: [['#', 'Description', 'Rate', 'Qty', 'Amount']],
+                    body: rows,
+                    theme: 'grid',
+                    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2.4, textColor: [35, 35, 35] },
+                    headStyles: { fillColor: [theme.r, theme.g, theme.b], textColor: [255,255,255], fontStyle: 'bold' },
+                    columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 25 }, 3: { cellWidth: 17 }, 4: { cellWidth: 28 } },
+                    didDrawPage: function () {
+                        doc.setFontSize(7);
+                        doc.setTextColor(110, 110, 110);
+                        doc.text('Generated from My Billing System', margin, doc.internal.pageSize.getHeight() - 8);
+                        doc.text('Page ' + doc.internal.getNumberOfPages(), pageW - margin, doc.internal.pageSize.getHeight() - 8, { align: 'right' });
+                    }
+                });
+            } else {
+                // Very small fallback if autoTable failed to load.
+                let y = boxY + boxH + 12;
+                doc.setFont('helvetica', 'bold');
+                doc.text('Items', margin, y);
+                y += 6;
+                rows.forEach(r => {
+                    doc.setFont('helvetica', 'normal');
+                    doc.text(r[0] + '. ' + r[1] + ' | ' + r[3] + ' x ' + r[2] + ' = ' + r[4], margin, y);
+                    y += 5;
+                });
+            }
+
+            let finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 7 : boxY + boxH + 60;
+            const totalsX = pageW - margin - 72;
+            const subtotal = document.getElementById('pSubtotal')?.innerText || '0.00';
+            const discPer = document.getElementById('pDiscPer')?.innerText || '0';
+            const discount = document.getElementById('pDiscount')?.innerText || '0.00';
+            const gstPer = document.getElementById('pGSTPer')?.innerText || '0';
+            const gst = document.getElementById('pGST')?.innerText || '0.00';
+            const total = document.getElementById('pTotal')?.innerText || '0.00';
+
+            doc.setFontSize(9);
+            doc.setTextColor(40, 40, 40);
+            doc.text('Subtotal:', totalsX, finalY);
+            doc.text('INR ' + subtotal, pageW - margin, finalY, { align: 'right' });
+            finalY += 5;
+            if (parseFloat(discPer) > 0) {
+                doc.text('Discount (' + discPer + '%):', totalsX, finalY);
+                doc.text('- INR ' + discount, pageW - margin, finalY, { align: 'right' });
+                finalY += 5;
+            }
+            if (parseFloat(gstPer) > 0) {
+                doc.text('Tax/GST (' + gstPer + '%):', totalsX, finalY);
+                doc.text('+ INR ' + gst, pageW - margin, finalY, { align: 'right' });
+                finalY += 5;
+            }
+            doc.setDrawColor(30, 30, 30);
+            doc.line(totalsX, finalY, pageW - margin, finalY);
+            finalY += 7;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(12);
+            doc.setTextColor(theme.r, theme.g, theme.b);
+            doc.text('GRAND TOTAL:', totalsX, finalY);
+            doc.text('INR ' + total, pageW - margin, finalY, { align: 'right' });
+
+            // Signature section
+            finalY += 20;
+            if (finalY > doc.internal.pageSize.getHeight() - 45) {
+                doc.addPage();
+                finalY = 25;
+            }
+            doc.setTextColor(40, 40, 40);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.line(margin, finalY, margin + 50, finalY);
+            doc.text("Customer's Signature", margin, finalY + 5);
+
+            const signX = pageW - margin - 52;
+            const signImg = document.getElementById('pAdminSignImg');
+            const signText = document.getElementById('pAdminSignText');
+            if (signImg && signImg.src && signImg.style.display !== 'none') {
+                safeDataUrlToImage(doc, signImg.src, signX, finalY - 18, 50, 15);
+            } else if (signText && signText.style.display !== 'none') {
+                doc.setFont('helvetica', 'italic');
+                doc.setFontSize(14);
+                doc.text(signText.innerText || '', signX + 25, finalY - 3, { align: 'center' });
+            }
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.text('Authorized Signatory', signX, finalY + 5);
+            doc.setFont('helvetica', 'normal');
+            const signDate = document.getElementById('pSignDate')?.innerText || '';
+            if (signDate) doc.text(signDate, signX, finalY + 10);
+
+            return { doc, filename: invNo + '.pdf' };
+        }
+
+        function triggerBrowserDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            try {
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.rel = 'noopener';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                // Keep URL alive briefly for WebView download managers.
+                setTimeout(() => URL.revokeObjectURL(url), 15000);
+                return true;
+            } catch (e) {
+                console.warn('Anchor download failed:', e);
+                try { window.open(url, '_blank'); return true; } catch (_) { return false; }
+            }
+        }
+
+        // 1. DOWNLOAD PDF
+        async function downloadPDF() {
+            const btn = document.getElementById('btnDownload');
+            const originalText = btn ? btn.innerHTML : '';
+            if (btn) { btn.innerHTML = '⏳ CREATING PDF...'; btn.disabled = true; }
 
             try {
-                const opt = {
-                    margin: 0.2, filename: invNo + '.pdf', image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, logging: false },
-                    jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
-                };
-                
-                // Convert to Blob instead of direct download
-                const pdfBlob = await html2pdf().set(opt).from(element).output('blob');
-                const file = new File([pdfBlob], invNo + ".pdf", { type: "application/pdf" });
-                
-                // Web Share API
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    await navigator.share({
-                        title: 'Invoice ' + invNo,
-                        text: 'Here is your invoice document.',
-                        files: [file]
-                    });
-                } else {
-                    alert("⚠️ PDF Share is not fully supported in this WebView. Please use 'Download PDF' or 'Print' instead.");
-                }
-            } catch(err) {
-                console.error(err);
-                alert("Share Failed. Try Downloading it.");
-            }
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-        }
-        // =================================================================
+                const { doc, filename } = buildInvoicePdf();
+                const blob = doc.output('blob');
 
+                // Optional native Android bridge support. If your WebView wrapper exposes
+                // Android.savePdfBase64(base64, filename), the file can be saved directly.
+                if (window.Android && typeof window.Android.savePdfBase64 === 'function') {
+                    const dataUri = doc.output('datauristring');
+                    const base64 = dataUri.split(',')[1];
+                    window.Android.savePdfBase64(base64, filename);
+                    alert('✅ PDF तैयार है और Android Download/Files में save किया गया है।');
+                    return;
+                }
+
+                if (!triggerBrowserDownload(blob, filename)) {
+                    throw new Error('This Android WebView does not allow direct file downloads.');
+                }
+                alert('✅ PDF डाउनलोड हो गई। Downloads/Files folder check करें।');
+            } catch (err) {
+                console.error('PDF download failed:', err);
+                alert('❌ PDF बनाने में समस्या हुई: ' + (err.message || err));
+            } finally {
+                if (btn) { btn.innerHTML = originalText; btn.disabled = false; }
+            }
+        }
+
+        // 2. SHARE PDF (WhatsApp / Drive / Mail / etc. via Android share sheet)
+        async function sharePDF() {
+            const btn = document.getElementById('btnShare');
+            const originalText = btn ? btn.innerHTML : '';
+            if (btn) { btn.innerHTML = '⏳ PREPARING PDF...'; btn.disabled = true; }
+
+            try {
+                const { doc, filename } = buildInvoicePdf();
+                const blob = doc.output('blob');
+                const file = new File([blob], filename, { type: 'application/pdf' });
+
+                // Optional native Android bridge support.
+                if (window.Android && typeof window.Android.sharePdfBase64 === 'function') {
+                    const dataUri = doc.output('datauristring');
+                    const base64 = dataUri.split(',')[1];
+                    window.Android.sharePdfBase64(base64, filename);
+                    return;
+                }
+
+                if (navigator.share) {
+                    let canShareFiles = true;
+                    if (navigator.canShare) {
+                        try { canShareFiles = navigator.canShare({ files: [file] }); } catch (_) { canShareFiles = false; }
+                    }
+                    if (canShareFiles) {
+                        await navigator.share({ title: 'Invoice ' + filename.replace(/\.pdf$/i, ''), text: 'Invoice PDF', files: [file] });
+                        return;
+                    }
+                }
+
+                // Fallback: download the same PDF so the user can share it manually.
+                triggerBrowserDownload(blob, filename);
+                alert('ℹ️ इस WebView में direct Share उपलब्ध नहीं है। PDF डाउनलोड कर दी गई है; उसे Files/Downloads से WhatsApp आदि पर Share करें।');
+            } catch (err) {
+                if (err && err.name === 'AbortError') return; // User closed share sheet.
+                console.error('PDF share failed:', err);
+                alert('❌ Share नहीं हो सका: ' + (err.message || err));
+            } finally {
+                if (btn) { btn.innerHTML = originalText; btn.disabled = false; }
+            }
+        }
+
+        // 3. PRINT
+        function printInvoice() {
+            const printSource = document.getElementById('invoiceContent');
+            if (!printSource) return alert('Invoice content not found.');
+
+            const printHtml = `<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>${escapeHtml(getCurrentInvoiceNumber())}</title>
+                <style>
+                    *{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
+                    #invoiceContent{padding:10mm!important;background:#fff!important;width:100%!important}
+                    table{border-collapse:collapse;width:100%}.print-table{border:1px solid #999}.print-table th,.print-table td{padding:6px 8px;border:1px solid #bbb;font-size:12px}.print-table th{color:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                    .print-header{display:flex;justify-content:space-between;padding-bottom:10px;margin-bottom:10px}.print-title{font-size:24px;font-weight:800}.print-logo{max-width:120px;max-height:90px;object-fit:contain}.print-row{display:flex;justify-content:space-between;margin-bottom:15px;gap:10px}.print-box{padding:10px;width:48%;border:1px solid #bbb;background:#fafafa}.print-photo{width:80px;height:80px;object-fit:cover;float:right}.summary-row{display:flex;justify-content:space-between;margin-bottom:6px}.signature-box{text-align:center;min-width:150px}.signature-img{max-height:60px}.signature-text{font-size:24px;font-style:italic;font-weight:bold}.no-print{display:none!important}
+                    @page{size:A4 portrait;margin:8mm} @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+                </style></head><body><div id="invoiceContent" class="${document.getElementById('printView')?.className || ''}">${printSource.innerHTML}</div></body></html>`;
+
+            let printed = false;
+            try {
+                // iframe approach is more reliable than window.open in Android WebView.
+                const frame = document.createElement('iframe');
+                frame.style.position = 'fixed'; frame.style.right = '0'; frame.style.bottom = '0';
+                frame.style.width = '0'; frame.style.height = '0'; frame.style.border = '0';
+                document.body.appendChild(frame);
+                const doc = frame.contentDocument || frame.contentWindow.document;
+                doc.open(); doc.write(printHtml); doc.close();
+                frame.onload = function() {
+                    setTimeout(() => {
+                        try { frame.contentWindow.focus(); frame.contentWindow.print(); printed = true; } catch (e) { console.warn(e); }
+                        setTimeout(() => frame.remove(), 2000);
+                    }, 250);
+                };
+                // Some WebViews do not fire iframe.onload consistently for about:blank.
+                setTimeout(() => {
+                    if (!printed) {
+                        try { frame.contentWindow.focus(); frame.contentWindow.print(); printed = true; } catch (e) { console.warn(e); }
+                    }
+                    setTimeout(() => frame.remove(), 2500);
+                }, 700);
+            } catch (e) {
+                console.warn('Iframe print failed:', e);
+            }
+
+            // Last-resort browser/WebView print route using existing @media print CSS.
+            setTimeout(() => {
+                if (!printed) {
+                    try { window.print(); } catch (e) { alert('❌ Printing इस Android WebView में supported नहीं है। PDF डाउनलोड करके Print करें।'); }
+                }
+            }, 1200);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text == null ? '' : String(text);
+            return div.innerHTML;
+        }
+
+        // ========================================================================
 
         function renderHistory() {
             let list = document.getElementById('historyList'); list.innerHTML = '';
