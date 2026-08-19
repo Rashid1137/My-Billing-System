@@ -75,12 +75,13 @@
 
         /* App Header */
         .app-header { background: linear-gradient(135deg, var(--primary), #6366F1); color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .app-title-box { display: flex; align-items: center; gap: 10px; }
         .app-title { font-size: 20px; font-weight: 700; }
         .logout-btn { background: rgba(255,255,255,0.2); border: none; padding: 8px 12px; border-radius: 8px; color: white; cursor: pointer; font-size: 14px; }
         
         /* Navigation */
         .nav-tabs { display: flex; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.05); overflow-x: auto; }
-        .nav-tab { flex: 1; min-width: 100px; text-align: center; padding: 12px; font-weight: 600; cursor: pointer; color: #6B7280; border-bottom: 3px solid transparent; }
+        .nav-tab { flex: 1; min-width: 90px; text-align: center; padding: 12px; font-weight: 600; cursor: pointer; color: #6B7280; border-bottom: 3px solid transparent; font-size: 14px; white-space: nowrap; }
         .nav-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
 
         /* Layout & Cards */
@@ -210,15 +211,31 @@
     <!-- ================= 2. MAIN APP DASHBOARD ================= -->
     <div id="mainApp" class="app-content">
         <div class="app-header">
-            <div class="app-title">🧾 My Billing System</div>
+            <div class="app-title-box">
+                <!-- Advanced SVG Logo included -->
+                <svg width="30" height="30" viewBox="0 0 100 100">
+                    <defs>
+                        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ffffff;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#e2e8f0;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+                    <rect x="20" y="10" width="60" height="80" rx="10" fill="url(#grad)" />
+                    <path d="M35 30h30M35 45h30M35 60h20" stroke="var(--primary)" stroke-width="8" stroke-linecap="round"/>
+                    <circle cx="70" cy="75" r="15" fill="var(--secondary)" />
+                    <path d="M63 75l5 5l8-8" stroke="white" stroke-width="3" fill="none" />
+                </svg>
+                <div class="app-title">My Billing System</div>
+            </div>
             <button class="logout-btn" onclick="logoutUser()">🚪 Logout</button>
         </div>
 
         <div class="nav-tabs">
-            <div class="nav-tab active" onclick="switchTab('tab-generate', this)">📝 Generate Bill</div>
+            <div class="nav-tab active" onclick="switchTab('tab-generate', this)">📝 Bill</div>
             <div class="nav-tab" onclick="switchTab('tab-products', this)">📦 Products</div>
+            <div class="nav-tab" onclick="switchTab('tab-customers', this)">👥 Customers</div> <!-- NEW TAB -->
             <div class="nav-tab" onclick="switchTab('tab-settings', this)">⚙️ Settings</div>
-            <div class="nav-tab" onclick="switchTab('tab-records', this)">📂 Records</div>
+            <div class="nav-tab" id="navRecords" onclick="switchTab('tab-records', this)">📂 Records</div>
         </div>
 
         <div class="container">
@@ -237,14 +254,19 @@
                         </div>
                         <div style="flex: 2;">
                             <label>Customer Name</label>
-                            <input type="text" id="custName" placeholder="Enter full name">
+                            <!-- Auto-fill Datalist Added Here -->
+                            <input type="text" id="custName" list="savedCustomersList" oninput="autoFillCustomer()" placeholder="Select or type name">
+                            <datalist id="savedCustomersList"></datalist>
                         </div>
                     </div>
                     <label>Address / Contact Details</label>
                     <textarea id="custDetails" rows="2" placeholder="Address, Phone, GSTIN etc..."></textarea>
+                    
                     <div id="custPhotoContainer" style="display: none;">
                         <label>📸 Upload Customer Photo</label>
                         <input type="file" id="custPhoto" accept="image/*">
+                        <!-- Auto-filled photo preview -->
+                        <img id="autoCustPhoto" style="max-height: 60px; display: none; margin-top: 10px; border-radius: 8px; border: 2px solid var(--border);">
                     </div>
                 </div>
 
@@ -285,7 +307,7 @@
                             <span>Grand Total:</span><span>₹<span id="txtTotal">0.00</span></span>
                         </div>
                     </div>
-                    <button onclick="generateInvoice()" class="btn-success" style="margin-top: 20px; font-size: 16px; padding: 15px;">🚀 GENERATE BILL</button>
+                    <button onclick="generateInvoice()" class="btn-success" style="margin-top: 20px; font-size: 16px; padding: 15px;">🚀 GENERATE BILL & SAVE</button>
                 </div>
             </div>
 
@@ -302,7 +324,16 @@
                 </div>
             </div>
 
-            <!-- TAB 3: SETTINGS -->
+            <!-- TAB 3: CUSTOMERS (NEW) -->
+            <div id="tab-customers" class="section-view">
+                <div class="card">
+                    <div class="section-title">Saved Customers Directory</div>
+                    <p style="font-size: 13px; color: gray; margin-bottom: 15px;">Customers are saved automatically when you generate a bill.</p>
+                    <div id="customerListDiv"></div>
+                </div>
+            </div>
+
+            <!-- TAB 4: SETTINGS -->
             <div id="tab-settings" class="section-view">
                 <div class="card">
                     <div class="section-title">Shop / Company Profile</div>
@@ -346,10 +377,11 @@
                 </div>
             </div>
 
-            <!-- TAB 4: RECORDS -->
+            <!-- TAB 5: RECORDS -->
             <div id="tab-records" class="section-view">
                 <div class="card">
                     <div class="section-title">Your Invoice History</div>
+                    <input type="text" id="searchRecord" placeholder="🔍 Search by Customer Name or Bill No..." oninput="renderHistory()" style="background: white;">
                     <div id="historyList"></div>
                     <button onclick="clearHistory()" class="btn-danger" style="margin-top: 20px;">🗑️ Clear All Records</button>
                 </div>
@@ -454,6 +486,7 @@
         let products = [];
         let historyData = [];
         let cart = [];
+        let customers = []; // New Array for Customers
         let settings = { compName: '', compDetails: '', logo: '', signType: 'text', signText: '', signature: '', enablePhoto: false, defGST: 0, defDisc: 0 };
 
         window.onload = function() {
@@ -541,9 +574,14 @@
                 if(data) {
                     products = data.products ? Object.values(data.products) : [];
                     historyData = data.history ? Object.values(data.history) : [];
+                    customers = data.customers ? Object.values(data.customers) : []; // Load Customers
                     if(data.settings) settings = data.settings;
                 }
-                applySettings(); renderProducts(); renderHistory();
+                applySettings(); 
+                renderProducts(); 
+                renderHistory();
+                updateCustomerDatalist();
+                renderCustomers();
             });
         }
 
@@ -598,13 +636,85 @@
                     
                     if(saveKey === 'savedLogo') { settings.logo = dataUrl; document.getElementById('logoPreview').src = dataUrl; document.getElementById('logoPreview').style.display = 'block'; }
                     else if(saveKey === 'savedSignature') { settings.signature = dataUrl; document.getElementById('signPreview').src = dataUrl; document.getElementById('signPreview').style.display = 'block'; }
-                    else if(saveKey === 'tempCustPhoto') { sessionStorage.setItem('tempCustPhoto', dataUrl); }
+                    else if(saveKey === 'tempCustPhoto') { 
+                        sessionStorage.setItem('tempCustPhoto', dataUrl); 
+                        // Update auto photo preview instantly if chosen
+                        document.getElementById('autoCustPhoto').src = dataUrl;
+                        document.getElementById('autoCustPhoto').style.display = 'block';
+                    }
                 }
                 img.src = e.target.result;
             }
             reader.readAsDataURL(file);
         }
         document.getElementById('custPhoto').addEventListener('change', function() { processImage(this, 'tempCustPhoto'); });
+
+        // --- NEW: CUSTOMER AUTOFILL LOGIC ---
+        function updateCustomerDatalist() {
+            let dl = document.getElementById('savedCustomersList');
+            dl.innerHTML = '';
+            customers.forEach(c => {
+                let opt = document.createElement('option');
+                opt.value = c.name;
+                dl.appendChild(opt);
+            });
+        }
+
+        function autoFillCustomer() {
+            let typedName = document.getElementById('custName').value.trim();
+            let match = customers.find(c => c.name.toLowerCase() === typedName.toLowerCase());
+            
+            if (match) {
+                document.getElementById('custDetails').value = match.details || '';
+                if (match.photo && settings.enablePhoto) {
+                    sessionStorage.setItem('tempCustPhoto', match.photo);
+                    document.getElementById('autoCustPhoto').src = match.photo;
+                    document.getElementById('autoCustPhoto').style.display = 'block';
+                }
+            } else {
+                // If it's a new name, keep details intact but hide photo preview
+                document.getElementById('autoCustPhoto').style.display = 'none';
+                sessionStorage.removeItem('tempCustPhoto');
+            }
+        }
+
+        function renderCustomers() {
+            let list = document.getElementById('customerListDiv');
+            if(!list) return;
+            list.innerHTML = '';
+            customers.forEach(c => {
+                let billCount = historyData.filter(h => h.custName === c.name).length;
+                list.innerHTML += `<div class="list-item" style="background: #F9FAFB; padding: 15px; border-radius:8px; margin-bottom:10px; display: flex; justify-content: space-between; align-items:center;">
+                    <div style="width: 70%;">
+                        <strong style="color:var(--primary); font-size:16px;">${c.name}</strong><br>
+                        <small style="color:gray; display:block; margin: 3px 0;">${c.details.substring(0, 40)}${c.details.length > 40 ? '...' : ''}</small>
+                        <span style="background: var(--primary-light); color:white; padding: 2px 8px; border-radius:10px; font-size:11px;">Bills Generated: ${billCount}</span>
+                    </div>
+                    <div style="display: flex; flex-direction:column; gap:8px;">
+                        <button class="btn-primary btn-icon" style="background:#0284c7;" onclick="filterCustomerBills('${c.name}')">📄 History</button>
+                        <button class="btn-danger btn-icon" onclick="deleteCustomer(${c.id}, '${c.name}')">❌ Delete</button>
+                    </div>
+                </div>`;
+            });
+            if(customers.length === 0) list.innerHTML = "<p style='color:gray; text-align:center;'>No saved customers yet.</p>";
+        }
+
+        function deleteCustomer(id, name) {
+            if(confirm(`Are you sure you want to delete profile for ${name}? \n(Note: Past bills generated for this customer will NOT be deleted from your records.)`)) {
+                customers = customers.filter(c => c.id !== id);
+                if(db) db.ref('users/' + currentUserMobile + '/customers/' + id).remove();
+                updateCustomerDatalist();
+                renderCustomers();
+            }
+        }
+
+        function filterCustomerBills(name) {
+            // Switch to records tab
+            switchTab('tab-records', document.getElementById('navRecords'));
+            // Set search input and filter
+            document.getElementById('searchRecord').value = name;
+            renderHistory();
+        }
 
         // --- PRODUCTS ---
         function saveProduct() {
@@ -675,24 +785,48 @@
         function generateInvoice() {
             if(cart.length===0) return alert("Cart is empty!");
             let dateObj = new Date();
+            let cName = document.getElementById('custName').value.trim() || "Cash Customer";
+            let cDetails = document.getElementById('custDetails').value.trim();
+            let cPhoto = settings.enablePhoto ? sessionStorage.getItem('tempCustPhoto') : null;
+
             let record = {
                 id: Date.now(), invNo: "INV" + Date.now().toString().slice(-6),
                 date: dateObj.toLocaleDateString('en-IN') + ', ' + dateObj.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit'}),
                 shortDate: dateObj.toLocaleDateString('en-IN'), type: document.getElementById('invType').value,
-                custName: document.getElementById('custName').value || "Cash Customer", custDetails: document.getElementById('custDetails').value,
+                custName: cName, custDetails: cDetails,
                 cart: [...cart], subtotal: document.getElementById('txtSubtotal').innerText,
                 discPer: parseFloat(document.getElementById('billDiscount').value)||0, discAmt: document.getElementById('txtDiscount').innerText,
                 gstPer: parseFloat(document.getElementById('billGST').value)||0, gstAmt: document.getElementById('txtGST').innerText,
-                total: document.getElementById('txtTotal').innerText, custPhoto: settings.enablePhoto ? sessionStorage.getItem('tempCustPhoto') : null
+                total: document.getElementById('txtTotal').innerText, custPhoto: cPhoto
             };
             
+            // 1. Save Bill in History
             historyData.push(record);
             if(db) db.ref('users/' + currentUserMobile + '/history/' + record.id).set(record);
+
+            // 2. Save / Update Customer automatically
+            if(cName !== "Cash Customer") {
+                let existingCust = customers.find(c => c.name.toLowerCase() === cName.toLowerCase());
+                if(existingCust) {
+                    existingCust.details = cDetails;
+                    if(cPhoto) existingCust.photo = cPhoto;
+                    if(db) db.ref('users/' + currentUserMobile + '/customers/' + existingCust.id).update({ details: cDetails, photo: existingCust.photo || null });
+                } else {
+                    let newCust = { id: Date.now(), name: cName, details: cDetails, photo: cPhoto };
+                    customers.push(newCust);
+                    if(db) db.ref('users/' + currentUserMobile + '/customers/' + newCust.id).set(newCust);
+                }
+                updateCustomerDatalist();
+                renderCustomers();
+            }
             
             renderPrintView(record);
             
+            // Reset fields
             cart=[]; renderCart(); 
-            document.getElementById('custName').value=''; document.getElementById('custDetails').value=''; sessionStorage.removeItem('tempCustPhoto');
+            document.getElementById('custName').value=''; document.getElementById('custDetails').value=''; 
+            document.getElementById('autoCustPhoto').style.display='none';
+            sessionStorage.removeItem('tempCustPhoto');
         }
 
         function renderPrintView(data) {
@@ -735,9 +869,6 @@
 
 
         // ================= ROBUST PDF / SHARE / PRINT FUNCTIONS =================
-        // These functions intentionally avoid html2canvas/html2pdf because those libraries can
-        // consume very high memory and freeze Android WebViews on large/complex HTML.
-
         function getCurrentInvoiceNumber() {
             return (document.getElementById('pInvNo')?.innerText || 'Invoice').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
         }
@@ -839,7 +970,6 @@
             doc.setFont('helvetica', 'normal');
             doc.text(document.getElementById('pDate')?.innerText || '', metaX + 12, boxY + 14);
 
-            // Customer photo, if enabled
             const photo = document.getElementById('pCustPhoto');
             if (photo && photo.src && photo.style.display !== 'none') {
                 safeDataUrlToImage(doc, photo.src, margin + leftW - 22, boxY + 2, 18, 18);
@@ -879,7 +1009,6 @@
                     }
                 });
             } else {
-                // Very small fallback if autoTable failed to load.
                 let y = boxY + boxH + 12;
                 doc.setFont('helvetica', 'bold');
                 doc.text('Items', margin, y);
@@ -966,7 +1095,6 @@
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
-                // Keep URL alive briefly for WebView download managers.
                 setTimeout(() => URL.revokeObjectURL(url), 15000);
                 return true;
             } catch (e) {
@@ -985,8 +1113,6 @@
                 const { doc, filename } = buildInvoicePdf();
                 const blob = doc.output('blob');
 
-                // Optional native Android bridge support. If your WebView wrapper exposes
-                // Android.savePdfBase64(base64, filename), the file can be saved directly.
                 if (window.Android && typeof window.Android.savePdfBase64 === 'function') {
                     const dataUri = doc.output('datauristring');
                     const base64 = dataUri.split(',')[1];
@@ -1007,7 +1133,7 @@
             }
         }
 
-        // 2. SHARE PDF (WhatsApp / Drive / Mail / etc. via Android share sheet)
+        // 2. SHARE PDF
         async function sharePDF() {
             const btn = document.getElementById('btnShare');
             const originalText = btn ? btn.innerHTML : '';
@@ -1018,7 +1144,6 @@
                 const blob = doc.output('blob');
                 const file = new File([blob], filename, { type: 'application/pdf' });
 
-                // Optional native Android bridge support.
                 if (window.Android && typeof window.Android.sharePdfBase64 === 'function') {
                     const dataUri = doc.output('datauristring');
                     const base64 = dataUri.split(',')[1];
@@ -1037,11 +1162,10 @@
                     }
                 }
 
-                // Fallback: download the same PDF so the user can share it manually.
                 triggerBrowserDownload(blob, filename);
                 alert('ℹ️ इस WebView में direct Share उपलब्ध नहीं है। PDF डाउनलोड कर दी गई है; उसे Files/Downloads से WhatsApp आदि पर Share करें।');
             } catch (err) {
-                if (err && err.name === 'AbortError') return; // User closed share sheet.
+                if (err && err.name === 'AbortError') return; 
                 console.error('PDF share failed:', err);
                 alert('❌ Share नहीं हो सका: ' + (err.message || err));
             } finally {
@@ -1066,7 +1190,6 @@
 
             let printed = false;
             try {
-                // iframe approach is more reliable than window.open in Android WebView.
                 const frame = document.createElement('iframe');
                 frame.style.position = 'fixed'; frame.style.right = '0'; frame.style.bottom = '0';
                 frame.style.width = '0'; frame.style.height = '0'; frame.style.border = '0';
@@ -1079,7 +1202,6 @@
                         setTimeout(() => frame.remove(), 2000);
                     }, 250);
                 };
-                // Some WebViews do not fire iframe.onload consistently for about:blank.
                 setTimeout(() => {
                     if (!printed) {
                         try { frame.contentWindow.focus(); frame.contentWindow.print(); printed = true; } catch (e) { console.warn(e); }
@@ -1090,7 +1212,6 @@
                 console.warn('Iframe print failed:', e);
             }
 
-            // Last-resort browser/WebView print route using existing @media print CSS.
             setTimeout(() => {
                 if (!printed) {
                     try { window.print(); } catch (e) { alert('❌ Printing इस Android WebView में supported नहीं है। PDF डाउनलोड करके Print करें।'); }
@@ -1104,17 +1225,29 @@
             return div.innerHTML;
         }
 
-        // ========================================================================
-
+        // ================= SEARCH FILTER LOGIC =================
         function renderHistory() {
-            let list = document.getElementById('historyList'); list.innerHTML = '';
+            let list = document.getElementById('historyList'); 
+            list.innerHTML = '';
+            
+            let searchQuery = document.getElementById('searchRecord')?.value.toLowerCase() || "";
             let rev = [...historyData].reverse();
+            
+            // Filter logic
+            if(searchQuery) {
+                rev = rev.filter(h => h.custName.toLowerCase().includes(searchQuery) || h.invNo.toLowerCase().includes(searchQuery));
+            }
+
             rev.forEach(h => {
                 list.innerHTML += `<div class="list-item" style="background: #F9FAFB; padding: 15px; border-radius:8px; margin-bottom:10px;">
                     <div><strong style="color:var(--primary);">${h.invNo}</strong> (${h.type})<br>${h.custName} <br><small style="color:gray;">${h.date} | <b>₹${h.total}</b></small></div>
                     <button class="btn-primary btn-icon" onclick='renderPrintView(${JSON.stringify(h)})'>📄 View Bill</button>
                 </div>`;
             });
+
+            if(rev.length === 0) {
+                list.innerHTML = "<p style='color:gray; text-align:center;'>No records found.</p>";
+            }
         }
         
         function clearHistory() {
